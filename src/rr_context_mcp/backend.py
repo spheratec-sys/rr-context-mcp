@@ -9,6 +9,7 @@ import shutil
 import socket
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import uuid
@@ -277,6 +278,13 @@ class RRBackend:
         session = ReplaySession(session_id, trace, rr_proc, gdb_proc, mi, port)
         try:
             mi.command("-gdb-set pagination off")
+            init = _run([rr, "gdbinit"])
+            if init.returncode:
+                raise DebuggerError("rr gdbinit failed: " + init.stderr.strip())
+            with tempfile.NamedTemporaryFile(mode="w", suffix=".gdb") as script:
+                script.write(init.stdout)
+                script.flush()
+                mi.command("-interpreter-exec console " + self._mi_quote("source " + script.name))
             mi.command(f"-target-select remote 127.0.0.1:{port}", timeout=60)
         except Exception:
             session.close()
@@ -303,7 +311,7 @@ class RRBackend:
                 if selector.select(0.2):
                     chunk = os.read(fd, 4096).decode(errors="replace")
                     collected += chunk
-                    match = re.search(r"(?:port|Port)\s*[:=]?\s*(\d{4,5})", collected)
+                    match = re.search(r"target (?:extended-)?remote (?:127\.0\.0\.1|localhost):(\d{1,5})\b", collected) or re.search(r"(?:port|Port)\s*[:=]?\s*(\d{4,5})", collected)
                     if match:
                         return int(match.group(1))
         finally:
@@ -366,8 +374,8 @@ class RRBackend:
                 "parse_warnings": _parse_warnings(event + ticks)}
 
     def move(self, session_id: str, action: str, *, count: int = 1) -> dict[str, Any]:
-        commands = {"continue": "-exec-continue", "reverse_continue": "-exec-reverse-continue",
-                    "step": "-exec-step", "reverse_step": "-exec-reverse-step",
+        commands = {"continue": "-exec-continue", "reverse_continue": "-exec-continue --reverse",
+                    "step": "-exec-step", "reverse_step": "-exec-step --reverse",
                     "next": "-exec-next", "reverse_next": "-exec-next --reverse"}
         if action not in commands:
             raise ValueError(f"Unsupported execution action: {action}")
