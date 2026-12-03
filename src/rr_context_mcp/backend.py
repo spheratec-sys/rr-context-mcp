@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from contextlib import ExitStack
 import os
 import queue
 import re
@@ -135,9 +136,11 @@ class MIClient:
 
     def _read(self) -> None:
         assert self.process.stdout is not None
-        for line in self.process.stdout:
-            self._lines.put(line.rstrip("\r\n"))
-        self._lines.put(None)
+        try:
+            for line in self.process.stdout:
+                self._lines.put(line.rstrip("\r\n"))
+        finally:
+            self._lines.put(None)
 
     def _next_token(self) -> int:
         with self._token_lock:
@@ -179,7 +182,7 @@ class MIClient:
                 except queue.Empty:
                     break
                 if line is None:
-                    raise DebuggerError("GDB closed its output")
+                    raise DebuggerError(f"GDB closed its output during {command!r}: {lines[-6:]}")
                 lines.append(line)
                 if line.startswith(f"{token}^error"):
                     raise DebuggerError(line)
@@ -214,13 +217,20 @@ class MIClient:
                 f"Timed out waiting for GDB response to {command!r}; received: {' '.join(lines[-6:])}")
 
     def close(self) -> None:
-        if self.process.poll() is None:
-            self.process.terminate()
-            try:
-                self.process.wait(timeout=3)
-            except subprocess.TimeoutExpired:
-                self.process.kill()
-                self.process.wait(timeout=3)
+        _stop_process(self.process)
+
+
+def _stop_process(process: subprocess.Popen[str]) -> None:
+    if process.poll() is None:
+        process.terminate()
+        try:
+            process.wait(timeout=3)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait()
+    for stream in (process.stdin, process.stdout):
+        if stream is not None:
+            stream.close()
 
 
 @dataclass
@@ -235,13 +245,7 @@ class ReplaySession:
 
     def close(self) -> None:
         self.mi.close()
-        if self.rr_process.poll() is None:
-            self.rr_process.terminate()
-            try:
-                self.rr_process.wait(timeout=3)
-            except subprocess.TimeoutExpired:
-                self.rr_process.kill()
-                self.rr_process.wait(timeout=3)
+        _stop_process(self.rr_process)
 
 
 class RRBackend:
@@ -267,17 +271,25 @@ class RRBackend:
         if not capability["can_replay"]:
             raise DebuggerError("rr replay prerequisites are not met: " + "; ".join(capability["issues"]))
         # Ask rr to choose an unused port. Port 0 is supported by rr's --dbgport.
-        rr_proc = subprocess.Popen([rr, "replay", "-s", "0", str(trace)], text=True,
-                                   stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-        port = self._wait_for_rr_port(rr_proc)
-        gdb_proc = subprocess.Popen([gdb, "-q", "--nx", "--interpreter=mi2", str(binary)], text=True,
-                                    stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                                    bufsize=1)
-        mi = MIClient(gdb_proc)
-        session_id = f"rr-{uuid.uuid4().hex[:12]}"
-        session = ReplaySession(session_id, trace, rr_proc, gdb_proc, mi, port)
-        try:
+        with ExitStack() as startup:
+            rr_proc = subprocess.Popen([rr, "replay", "-s", "0", str(trace)], text=True,
+                                       stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                       stderr=subprocess.STDOUT)
+            startup.callback(_stop_process, rr_proc)
+            port = self._wait_for_rr_port(rr_proc)
+            # Start MI before loading symbols. An interactive startup question or
+            # remote symbol download must not consume or hold the first MI command.
+            gdb_proc = subprocess.Popen(
+                [gdb, "--quiet", "--nx", "--interpreter=mi2"], text=True,
+                env={**os.environ, "DEBUGINFOD_URLS": ""}, encoding="utf-8", errors="replace",
+                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+            startup.callback(_stop_process, gdb_proc)
+            mi = MIClient(gdb_proc)
+            session_id = f"rr-{uuid.uuid4().hex[:12]}"
+            session = ReplaySession(session_id, trace, rr_proc, gdb_proc, mi, port)
             mi.command("-gdb-set pagination off")
+            mi.command("-gdb-set confirm off")
+            mi.command("-file-exec-and-symbols " + self._mi_quote(str(binary)), timeout=60)
             init = _run([rr, "gdbinit"])
             if init.returncode:
                 raise DebuggerError("rr gdbinit failed: " + init.stderr.strip())
@@ -286,13 +298,12 @@ class RRBackend:
                 script.flush()
                 mi.command("-interpreter-exec console " + self._mi_quote("source " + script.name))
             mi.command(f"-target-select remote 127.0.0.1:{port}", timeout=60)
-        except Exception:
-            session.close()
-            raise
+            state = self._location(session)
+            startup.pop_all()
         with self._lock:
             self.sessions[session_id] = session
         return {"session_id": session_id, "trace_path": str(trace), "executable": str(binary), "port": port,
-                "state": self._location(session)}
+                "state": state}
 
     @staticmethod
     def _wait_for_rr_port(proc: subprocess.Popen[str], timeout: float = 30) -> int:
@@ -316,7 +327,6 @@ class RRBackend:
                         return int(match.group(1))
         finally:
             selector.close()
-        proc.terminate()
         raise DebuggerError(f"Timed out waiting for rr replay server port. Output: {collected[-4000:]}")
 
     def get(self, session_id: str) -> ReplaySession:
