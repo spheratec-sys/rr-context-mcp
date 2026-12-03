@@ -34,7 +34,8 @@ int main(void) { apply_discount(10); return verify(); }
             async def call(tool, **args):
                 response = await client.call_tool(tool, args)
                 result = json.loads(response.content[0].text)
-                assert result.get("ok") is not False, result
+                print(json.dumps({"tool": tool, "arguments": args, "response": result}), flush=True)
+                assert not response.is_error and result.get("ok") is not False, result
                 return result
 
             recording = await call("rr_record", command=[str(binary)])
