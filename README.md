@@ -2,6 +2,8 @@
 
 An open-source, local MCP server that gives coding agents a deterministic runtime record they can inspect and replay while diagnosing bugs. This first MVP uses Mozilla's `rr` engine and the official Python MCP SDK.
 
+[Get rr-context-mcp v0.1.1 on GitHub (alpha release)](https://github.com/spheratec-sys/rr-context-mcp/releases/tag/v0.1.1)
+
 ## Live debugging example
 
 Two fresh Claude Code sessions investigated the same intermittent C++ balance error on Ubuntu. Both found the lost update: two threads read 1000, then each wrote a balance calculated from that stale value. With rr-context-mcp, one saved run showed both reads at rr events 265 and 267 and the incorrect closing balance of 1075 at event 293. The same recording can be reopened to inspect those events.
@@ -158,7 +160,7 @@ rr-context-mcp
 To install directly from the public GitHub repository with pipx:
 
 ```bash
-pipx install 'git+https://github.com/spheratec-sys/rr-context-mcp.git'
+pipx install 'git+https://github.com/spheratec-sys/rr-context-mcp.git@v0.1.1'
 rr-context-mcp --help
 ```
 
