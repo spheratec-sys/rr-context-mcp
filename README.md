@@ -4,13 +4,44 @@ An open-source, local MCP server that gives coding agents a deterministic runtim
 
 [Get rr-context-mcp v0.1.1 on GitHub (alpha release)](https://github.com/spheratec-sys/rr-context-mcp/releases/tag/v0.1.1)
 
+## Quick start
+
+Use an rr-capable Linux host with Python 3.11+, Git, pipx, rr, and GDB. Run the MCP client in the same Linux environment. See [Requirements](#requirements) for the rr host check.
+
+```sh
+pipx install 'git+https://github.com/spheratec-sys/rr-context-mcp.git@v0.1.1'
+command -v rr-context-mcp
+rr-context-mcp --help
+```
+
+If the executable isn't found, run `pipx ensurepath`, open a new shell, and try again. Use the path printed by `command -v` when setting up [Claude Code](#claude-code-configuration) or [Cursor](#cursor-configuration).
+
+## Live demo: find the write that caused a wrong value
+
+In the [invoice integration test](tests/test_live_mcp.py), a C program starts with a total of `100` and adds a discount instead of subtracting it. The expected total is `90`, but the recorded run shows `110`. The MCP client sets a watchpoint and runs backward to the write in `apply_discount` at `invoice.c:3`, where it verifies the value before the write was `100`.
+
+To run the test from a checkout on Linux with working rr and a C compiler:
+
+```sh
+python3 -m venv .venv
+. .venv/bin/activate
+python -m pip install -e '.[dev]'
+RR_INTEGRATION=1 python -m pytest -s tests/test_live_mcp.py
+```
+
+The test prints the MCP calls and responses. It uses a real recording, not dry-run mode.
+
+## Try it on your own bug
+
+We’re looking for a team with one recurring Linux C or C++ bug for a focused pilot. Email [info@spherexhub.com](mailto:info@spherexhub.com) with the symptom, your Linux environment, and how often it occurs. A short, non-sensitive description is enough to start. Please don’t send source code or trace files in the first email.
+
 ## Live debugging example
 
 Two fresh Claude Code sessions investigated the same intermittent C++ balance error on Ubuntu. Both found the lost update: two threads read 1000, then each wrote a balance calculated from that stale value. With rr-context-mcp, one saved run showed both reads at rr events 265 and 267 and the incorrect closing balance of 1075 at event 293. The same recording can be reopened to inspect those events.
 
 Claude Code with GDB took 37 seconds. Claude Code with rr-context-mcp took 35 seconds including recording. This was one case, and the bug reproduced readily. The timings do not establish a general speed advantage.
 
-To install the exact build used in the comparison on an rr-capable Linux host:
+For benchmark reproducibility only, this is the historical build used in the comparison. New testers should use the [v0.1.1 quick start](#quick-start):
 
 ```sh
 pipx install 'git+https://github.com/spheratec-sys/rr-context-mcp.git@684cda3a72b27f5cd52a937b0731140c1a5dd14a'
@@ -157,12 +188,7 @@ pipx install .
 rr-context-mcp
 ```
 
-To install directly from the public GitHub repository with pipx:
-
-```bash
-pipx install 'git+https://github.com/spheratec-sys/rr-context-mcp.git@v0.1.1'
-rr-context-mcp --help
-```
+For a tagged release install, see the [quick start](#quick-start).
 
 After a release is published to PyPI, users can run `pipx run rr-context-mcp` or `uvx rr-context-mcp` without installing it into a project environment.
 
@@ -198,20 +224,21 @@ The demo server does not record or replay an actual program. Its sample workflow
 
 ## Claude Code configuration
 
-From the repository root, use an absolute checkout path:
+From the project you want to debug, register the executable from the [quick start](#quick-start):
 
 ```bash
-claude mcp add --transport stdio rr-context-mcp -- /absolute/path/to/rr-context-mcp/.venv/bin/rr-context-mcp
+claude mcp add --transport stdio rr-context-mcp -- "$(command -v rr-context-mcp)"
+claude mcp get rr-context-mcp
 ```
 
-Or add a project-local `.mcp.json`:
+Or add a project-local `.mcp.json`. Replace the example command path with the exact output of `command -v rr-context-mcp`:
 
 ```json
 {
   "mcpServers": {
     "rr-context-mcp": {
       "type": "stdio",
-      "command": "/absolute/path/to/rr-context-mcp/.venv/bin/rr-context-mcp",
+      "command": "/absolute/path/from-command-v/rr-context-mcp",
       "env": {
         "RR_TRACE_DIR": "/home/you/.local/share/rr"
       }
@@ -222,13 +249,13 @@ Or add a project-local `.mcp.json`:
 
 ## Cursor configuration
 
-Add a project `.cursor/mcp.json` (or use Cursor's MCP settings UI):
+Add a project `.cursor/mcp.json` (or use Cursor's MCP settings UI). Replace the example command path with the exact output of `command -v rr-context-mcp`:
 
 ```json
 {
   "mcpServers": {
     "rr-context-mcp": {
-      "command": "/absolute/path/to/rr-context-mcp/.venv/bin/rr-context-mcp",
+      "command": "/absolute/path/from-command-v/rr-context-mcp",
       "env": {
         "RR_TRACE_DIR": "/home/you/.local/share/rr"
       }
