@@ -2,6 +2,20 @@
 
 An open-source, local MCP server that gives coding agents a deterministic runtime record they can inspect and replay while diagnosing bugs. This first MVP uses Mozilla's `rr` engine and the official Python MCP SDK.
 
+## Live debugging example
+
+Two fresh Claude Code sessions investigated the same intermittent C++ balance error on Ubuntu. Both found the lost update: two threads read 1000, then each wrote a balance calculated from that stale value. With rr-context-mcp, one saved run showed both reads at rr events 265 and 267 and the incorrect closing balance of 1075 at event 293. The same recording can be reopened to inspect those events.
+
+Claude Code with GDB took 37 seconds. Claude Code with rr-context-mcp took 35 seconds including recording. This was one case, and the bug reproduced readily. The timings do not establish a general speed advantage.
+
+To install the exact build used in the comparison on an rr-capable Linux host:
+
+```sh
+pipx install 'git+https://github.com/spheratec-sys/rr-context-mcp.git@684cda3a72b27f5cd52a937b0731140c1a5dd14a'
+```
+
+The replay startup fix is included on `main`. The original `v0.1.0` tag predates it.
+
 ## Existing-project review
 
 This is a new implementation, not a fork. Both reference projects establish that rr can be made accessible to agents through MCP, so the useful design question is how to make the root-cause path clear and reliable.
