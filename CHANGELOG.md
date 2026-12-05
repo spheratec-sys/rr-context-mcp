@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.1
+
+- Fix replay startup for noninteractive coding-agent sessions. Configure GDB before loading symbols and clean up debugger processes on startup failures.
+- Add a live reverse-watchpoint regression test and startup tests. The tool surface and Evidence contract remain at v1.
+
 ## 0.1.0
 
 - Initial alpha release of the rr-backed MCP server for deterministic runtime debugging.

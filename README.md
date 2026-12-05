@@ -14,7 +14,7 @@ To install the exact build used in the comparison on an rr-capable Linux host:
 pipx install 'git+https://github.com/spheratec-sys/rr-context-mcp.git@684cda3a72b27f5cd52a937b0731140c1a5dd14a'
 ```
 
-The replay startup fix is included on `main`. The original `v0.1.0` tag predates it.
+The replay startup fix is included in version 0.1.1.
 
 ## Existing-project review
 
