@@ -4,6 +4,35 @@ An open-source, local MCP server that gives coding agents a deterministic runtim
 
 [Get rr-context-mcp v0.1.1 on GitHub (alpha release)](https://github.com/spheratec-sys/rr-context-mcp/releases/tag/v0.1.1)
 
+## Quickstart
+
+Use a Linux host with Python 3.11+, Git and pipx. Live replay also requires rr, GDB and access to hardware performance counters. Install the tagged alpha and locate its executable:
+
+```bash
+pipx install 'git+https://github.com/spheratec-sys/rr-context-mcp.git@v0.1.1'
+command -v rr-context-mcp
+rr-context-mcp --help
+```
+
+If the path is empty, run `pipx ensurepath`, reopen your shell and repeat the path check. Connect [Claude Code](#claude-code-configuration) or [Cursor](#cursor-configuration), then ask your agent: “Use rr_environment to check this host.”
+
+## Try a reverse watchpoint on a real bug
+
+An invoice starts at 100. Applying a discount of 10 should leave 90, but verification finds 110. The demo records the program, sets a watchpoint on `total` and runs backward. Replay stops in `apply_discount` at `invoice.c:3`: the program added the discount. Immediately before that write, `total` was 100.
+
+Run this standalone MCP client test on an rr-capable Linux host with a C compiler (`cc`). It prints each tool call and its response. The checkout supplies the test fixture:
+
+```bash
+git clone --branch v0.1.1 https://github.com/spheratec-sys/rr-context-mcp.git
+cd rr-context-mcp
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -e '.[dev]'
+RR_INTEGRATION=1 python -m pytest -s tests/test_live_mcp.py
+```
+
+**Try it on your own failure.** We offer fixed-scope pilots for recurring Linux C or C++ bugs. Email [info@spherexhub.com](mailto:info@spherexhub.com) with the symptom, your Linux environment and how often the failure occurs.
+
 ## Live debugging example
 
 Two fresh Claude Code sessions investigated the same intermittent C++ balance error on Ubuntu. Both found the lost update: two threads read 1000, then each wrote a balance calculated from that stale value. With rr-context-mcp, one saved run showed both reads at rr events 265 and 267 and the incorrect closing balance of 1075 at event 293. The same recording can be reopened to inspect those events.
@@ -157,13 +186,6 @@ pipx install .
 rr-context-mcp
 ```
 
-To install directly from the public GitHub repository with pipx:
-
-```bash
-pipx install 'git+https://github.com/spheratec-sys/rr-context-mcp.git@v0.1.1'
-rr-context-mcp --help
-```
-
 After a release is published to PyPI, users can run `pipx run rr-context-mcp` or `uvx rr-context-mcp` without installing it into a project environment.
 
 On Windows, the venv activation command is `.venv\\Scripts\\activate`; the server itself still requires Linux and rr.
@@ -198,23 +220,20 @@ The demo server does not record or replay an actual program. Its sample workflow
 
 ## Claude Code configuration
 
-From the repository root, use an absolute checkout path:
+From the project where you use Claude Code, register the installed executable:
 
 ```bash
-claude mcp add --transport stdio rr-context-mcp -- /absolute/path/to/rr-context-mcp/.venv/bin/rr-context-mcp
+claude mcp add --transport stdio rr-context-mcp -- "$(command -v rr-context-mcp)"
 ```
 
-Or add a project-local `.mcp.json`:
+Or create a project-local `.mcp.json`. Replace the example `command` with the absolute path printed by `command -v rr-context-mcp`:
 
 ```json
 {
   "mcpServers": {
     "rr-context-mcp": {
       "type": "stdio",
-      "command": "/absolute/path/to/rr-context-mcp/.venv/bin/rr-context-mcp",
-      "env": {
-        "RR_TRACE_DIR": "/home/you/.local/share/rr"
-      }
+      "command": "/home/you/.local/bin/rr-context-mcp"
     }
   }
 }
@@ -222,16 +241,13 @@ Or add a project-local `.mcp.json`:
 
 ## Cursor configuration
 
-Add a project `.cursor/mcp.json` (or use Cursor's MCP settings UI):
+Create `.cursor/mcp.json` in your project. Replace the example `command` with the absolute path printed by `command -v rr-context-mcp`:
 
 ```json
 {
   "mcpServers": {
     "rr-context-mcp": {
-      "command": "/absolute/path/to/rr-context-mcp/.venv/bin/rr-context-mcp",
-      "env": {
-        "RR_TRACE_DIR": "/home/you/.local/share/rr"
-      }
+      "command": "/home/you/.local/bin/rr-context-mcp"
     }
   }
 }

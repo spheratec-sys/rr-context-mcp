@@ -8,7 +8,15 @@ python -m pip install -e '.[dev]'
 pytest
 ```
 
-The real rr smoke test is opt-in. On Linux with rr installed and performance
+GitHub Actions runs the default suite on Python 3.11 and 3.12. To exercise the full record/replay investigation locally, install rr, GDB and a C compiler on a Linux host with working performance counters. From the checkout, run:
+
+```bash
+RR_INTEGRATION=1 python -m pytest -s tests/test_live_mcp.py
+```
+
+The test checks that reverse execution stops at the incorrect invoice write in `apply_discount` and verifies the value before that write.
+
+The shorter rr smoke test is also opt-in. On Linux with rr installed and performance
 counters available, run:
 
 ```bash
