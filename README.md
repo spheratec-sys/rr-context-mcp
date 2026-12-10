@@ -1,10 +1,31 @@
 # rr-context-mcp
 
-An open-source, local MCP server that gives coding agents a deterministic runtime record they can inspect and replay while diagnosing bugs. This first MVP uses Mozilla's `rr` engine and the official Python MCP SDK.
+When a C or C++ variable has the wrong value, a coding agent can rewind a recorded Linux run and find the line that changed it.
 
-[Get rr-context-mcp v0.1.1 on GitHub (alpha release)](https://github.com/spheratec-sys/rr-context-mcp/releases/tag/v0.1.1)
+An invoice starts at **100**. A discount of 10 should leave **90**, but the program reports **110**. A reverse watchpoint on `total` stops at `invoice.c:3` in `apply_discount()`. The line reads `total += discount;`. Before that write, the value was **100**.
+
+![Selected terminal output from the live invoice test: total is 110, reverse_continue stops in apply_discount at invoice.c line 3, and total is now 100.](docs/invoice-replay.png)
+
+**[Try this example](#run-the-invoice-example)**
+
+## Run the invoice example
+
+On Linux with Python 3.11+, Git, a C compiler (`cc`), GDB, and working `rr` hardware performance counters:
+
+```bash
+git clone --branch v0.1.1 https://github.com/spheratec-sys/rr-context-mcp.git
+cd rr-context-mcp
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -e '.[dev]'
+RR_INTEGRATION=1 python -m pytest -s tests/test_live_mcp.py
+```
+
+The standalone MCP client records and replays a real program and prints each tool response. The image shows selected fields from a passing run. The test finishes with `1 passed`.
 
 ## Quickstart
+
+[Get rr-context-mcp v0.1.1 on GitHub (alpha release)](https://github.com/spheratec-sys/rr-context-mcp/releases/tag/v0.1.1)
 
 Use a Linux host with Python 3.11+, Git and pipx. Live replay also requires rr, GDB and access to hardware performance counters. Install the tagged alpha and locate its executable:
 
@@ -15,21 +36,6 @@ rr-context-mcp --help
 ```
 
 If the path is empty, run `pipx ensurepath`, reopen your shell and repeat the path check. Connect [Claude Code](#claude-code-configuration) or [Cursor](#cursor-configuration), then ask your agent: “Use rr_environment to check this host.”
-
-## Try a reverse watchpoint on a real bug
-
-An invoice starts at 100. Applying a discount of 10 should leave 90, but verification finds 110. The demo records the program, sets a watchpoint on `total` and runs backward. Replay stops in `apply_discount` at `invoice.c:3`: the program added the discount. Immediately before that write, `total` was 100.
-
-Run this standalone MCP client test on an rr-capable Linux host with a C compiler (`cc`). It prints each tool call and its response. The checkout supplies the test fixture:
-
-```bash
-git clone --branch v0.1.1 https://github.com/spheratec-sys/rr-context-mcp.git
-cd rr-context-mcp
-python3 -m venv .venv
-source .venv/bin/activate
-python -m pip install -e '.[dev]'
-RR_INTEGRATION=1 python -m pytest -s tests/test_live_mcp.py
-```
 
 **Try it on your own failure.** We offer fixed-scope pilots for recurring Linux C or C++ bugs. Email [info@spherexhub.com](mailto:info@spherexhub.com) with the symptom, your Linux environment and how often the failure occurs.
 
