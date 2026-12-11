@@ -8,7 +8,7 @@ An invoice starts at **100**. A discount of 10 should leave **90**, but the prog
 
 ![Selected terminal output from the live invoice test: total is 110, reverse_continue stops in apply_discount at invoice.c line 3, and total is now 100.](docs/invoice-replay.png)
 
-The screenshot shows selected output from a successful Linux run at [684cda3](https://github.com/spheratec-sys/rr-context-mcp/commit/684cda3a72b27f5cd52a937b0731140c1a5dd14a). The [changes through v0.1.1](https://github.com/spheratec-sys/rr-context-mcp/compare/684cda3a72b27f5cd52a937b0731140c1a5dd14a...v0.1.1) leave the server implementation and invoice test unchanged. A live transcript from the tagged release is still pending.
+The screenshot shows selected output from a successful Linux run at [684cda3](https://github.com/spheratec-sys/rr-context-mcp/commit/684cda3a72b27f5cd52a937b0731140c1a5dd14a). The [changes through v0.1.1](https://github.com/spheratec-sys/rr-context-mcp/compare/684cda3a72b27f5cd52a937b0731140c1a5dd14a...v0.1.1) leave the server implementation and invoice test unchanged. The [tagged-release transcript](#verified-linux-replay-on-v011) is below.
 
 ## Debugging pilot
 
@@ -43,6 +43,26 @@ Run this block in Bash from a directory where you can create a fresh checkout. I
 ```
 
 Look for **1 passed**. A skipped test leaves live replay unverified. The expected sequence is `total = 110`, a write watchpoint, `reverse_continue` stopping in `apply_discount()` at `invoice.c:3`, then `total = 100`. Review local paths and debugger data before sharing a transcript.
+
+## Verified Linux replay on v0.1.1
+
+Selected fields from the live MCP client transcript, with temporary paths shortened. The checkout was clean at tag `v0.1.1` (`3731c9f831e2b958b47dd3587eeaaef4f0e4e200`). The Ubuntu 24.04.5 VM ran Linux 6.8.0-151-generic and rr 5.7.0 with virtual performance counters enabled. The test ran as root inside the test VM because its `perf_event_paranoid` setting was 4.
+
+```text
+rr-context-mcp 0.1.1
+MCP stdio rr_environment        can_record: true
+rr_record(invoice)              exit_code: 1 (expected from the faulty invoice)
+rr_replay_start                 frame: _start
+rr_move(continue)               breakpoint-hit
+rr_evaluate(total)              110
+rr_watchpoint(total, write)
+rr_move(reverse_continue)       watchpoint-trigger, apply_discount, invoice.c:3
+rr_evaluate(total)              100
+rr_session_close                closed
+2 passed in 3.04s
+```
+
+The two passing tests were the live invoice investigation and the independent `/bin/true` record/replay smoke test.
 
 ## Quickstart
 
