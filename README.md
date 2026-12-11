@@ -1,27 +1,48 @@
 # rr-context-mcp
 
-When a C or C++ variable has the wrong value, a coding agent can rewind a recorded Linux run and find the line that changed it.
+Give a coding agent a recorded Linux C or C++ failure. It can watch a variable, run backward to the last write and report the source line, stack and replay event through MCP.
+
+**[Try this example](#run-the-invoice-example)** · [Install v0.1.1](#quickstart) · [Discuss a debugging pilot](#debugging-pilot)
 
 An invoice starts at **100**. A discount of 10 should leave **90**, but the program reports **110**. A reverse watchpoint on `total` stops at `invoice.c:3` in `apply_discount()`. The line reads `total += discount;`. Before that write, the value was **100**.
 
 ![Selected terminal output from the live invoice test: total is 110, reverse_continue stops in apply_discount at invoice.c line 3, and total is now 100.](docs/invoice-replay.png)
 
-**[Try this example](#run-the-invoice-example)**
+The screenshot shows selected output from a successful Linux run at [684cda3](https://github.com/spheratec-sys/rr-context-mcp/commit/684cda3a72b27f5cd52a937b0731140c1a5dd14a). The [changes through v0.1.1](https://github.com/spheratec-sys/rr-context-mcp/compare/684cda3a72b27f5cd52a937b0731140c1a5dd14a...v0.1.1) leave the server implementation and invoice test unchanged. A live transcript from the tagged release is still pending.
+
+## Debugging pilot
+
+Have an intermittent Linux C or C++ failure that another engineer needs to verify? We offer a paid pilot on one agreed example. We check compatibility first. The report includes replay events, relevant source lines and steps to check the finding.
+
+[Email Eddie about a pilot](mailto:info@spherexhub.com?subject=Linux%20replay%20pilot) with the symptom, Linux environment and frequency. A public example is ideal. Keep private traces and code out of the initial email.
 
 ## Run the invoice example
 
-On Linux with Python 3.11+, Git, a C compiler (`cc`), GDB, and working `rr` hardware performance counters:
+Use Linux with Python 3.11+, Git, a C compiler (`cc`), GDB and an rr installation with access to hardware performance counters. The [test client](https://github.com/spheratec-sys/rr-context-mcp/blob/v0.1.1/tests/test_live_mcp.py) launches the server over stdio, records the sample and checks the reverse watchpoint.
+
+Run this block in Bash from a directory where you can create a fresh checkout. It saves the version, commit, tool responses and test result in a temporary log outside the checkout.
 
 ```bash
-git clone --branch v0.1.1 https://github.com/spheratec-sys/rr-context-mcp.git
-cd rr-context-mcp
-python3 -m venv .venv
-source .venv/bin/activate
-python -m pip install -e '.[dev]'
-RR_INTEGRATION=1 python -m pytest -s tests/test_live_mcp.py
+(
+  set -eo pipefail
+  git clone --branch v0.1.1 --single-branch https://github.com/spheratec-sys/rr-context-mcp.git
+  cd rr-context-mcp
+  test "$(git rev-parse HEAD)" = "3731c9f831e2b958b47dd3587eeaaef4f0e4e200"
+  python3 -m venv .venv
+  source .venv/bin/activate
+  python -m pip install -e '.[dev]'
+  log=$(mktemp)
+  echo "Writing transcript to $log"
+  {
+    uname -sr
+    git rev-parse HEAD
+    python -c 'from importlib.metadata import version; print("rr-context-mcp", version("rr-context-mcp"))'
+    RR_INTEGRATION=1 python -m pytest -s -rs tests/test_live_mcp.py
+  } 2>&1 | tee "$log"
+)
 ```
 
-The standalone MCP client records and replays a real program and prints each tool response. The image shows selected fields from a passing run. The test finishes with `1 passed`.
+Look for **1 passed**. A skipped test leaves live replay unverified. The expected sequence is `total = 110`, a write watchpoint, `reverse_continue` stopping in `apply_discount()` at `invoice.c:3`, then `total = 100`. Review local paths and debugger data before sharing a transcript.
 
 ## Quickstart
 
@@ -37,13 +58,18 @@ rr-context-mcp --help
 
 If the path is empty, run `pipx ensurepath`, reopen your shell and repeat the path check. Connect [Claude Code](#claude-code-configuration) or [Cursor](#cursor-configuration), then ask your agent: “Use rr_environment to check this host.”
 
-**Try it on your own failure.** We offer fixed-scope pilots for recurring Linux C or C++ bugs. Email [info@spherexhub.com](mailto:info@spherexhub.com) with the symptom, your Linux environment and how often the failure occurs.
+## Permissions and data
+
+`rr_record` launches the requested program with your user permissions. Run trusted programs only. Recordings and debugger responses can contain sensitive data, including local variables. The MCP client receives tool results and may forward them to a model provider. Check your client settings before using confidential data.
 
 ## Live debugging example
 
 Two fresh Claude Code sessions investigated the same intermittent C++ balance error on Ubuntu. Both found the lost update: two threads read 1000, then each wrote a balance calculated from that stale value. With rr-context-mcp, one saved run showed both reads at rr events 265 and 267 and the incorrect closing balance of 1075 at event 293. The same recording can be reopened to inspect those events.
 
 Claude Code with GDB took 37 seconds. Claude Code with rr-context-mcp took 35 seconds including recording. This was one case, and the bug reproduced readily. The timings do not establish a general speed advantage.
+
+<details>
+<summary>Reproduce the original comparison build</summary>
 
 To install the exact build used in the comparison on an rr-capable Linux host:
 
@@ -53,31 +79,9 @@ pipx install 'git+https://github.com/spheratec-sys/rr-context-mcp.git@684cda3a72
 
 The replay startup fix is included in version 0.1.1.
 
-## Existing-project review
+</details>
 
-This is a new implementation, not a fork. Both reference projects establish that rr can be made accessible to agents through MCP, so the useful design question is how to make the root-cause path clear and reliable.
-
-| Project | What it does well | Design lesson for this MVP |
-|---|---|---|
-| [jnjaeschke/rr-mcp](https://github.com/jnjaeschke/rr-mcp) | Broad debugger coverage: multi-process replay sessions, reverse execution, breakpoints/watchpoints/catchpoints, session resources, and a detailed guide. Its reported 48 specialized tools make the GDB surface comprehensive. | Avoid presenting every GDB operation as an equally important starting point. Expose a compact investigation loop first; grow into multi-process and advanced breakpoint workflows after the basic loop is stable. |
-| [karellen/karellen-rr-mcp](https://github.com/karellen/karellen-rr-mcp) | An end-to-end record, replay, and inspect flow. Uses GDB/MI to support persistent reverse-debugging sessions and has practical installation and rr troubleshooting guidance. | Keep an actual persistent debugger session and prioritize recording a failure, inspecting state, and moving backward. Avoid requiring a separate agent to manually orchestrate dozens of low-level steps for common cases. |
-
-### Proposed architecture
-
-```text
-Coding agent (Claude Code / Cursor / other MCP host)
-       │ MCP stdio
-       ▼
-MCP tool layer (workflow-oriented, typed, small outputs)
-       │
-       ├── Capture adapter ── argv-only `rr record`
-       ├── Trace catalog ──── local rr trace directories
-       └── Replay adapter ─── `rr replay -s` + persistent GDB/MI2
-                                  │
-                                  └── structured evidence: stop, stack, locals, threads
-```
-
-The tool surface is deliberately small for an MVP:
+## MCP tools
 
 | Tool | Job in an investigation |
 |---|---|
@@ -95,7 +99,7 @@ The tool surface is deliberately small for an MVP:
 | `rr_evaluate` | Inspect a single expression without exposing an arbitrary GDB console. |
 | `rr_session_close` | Release the GDB and rr processes. |
 
-### Evidence and error contracts
+## Evidence and error contracts
 
 **Evidence contract version: v1.** This is the current stable schema for `rr_inspect` and `rr_move`.
 
@@ -141,9 +145,9 @@ All tool errors use this shape, with `code` identifying invalid input, unavailab
 { "ok": false, "error": { "code": "timeout", "message": "..." } }
 ```
 
-Root-cause analysis should move from the observed failure toward the first event that violates an invariant. Agents can inspect at the crash, form a hypothesis, set a watchpoint on a value that should remain stable, and reverse-step or reverse-continue to identify the earlier mutation. Event/tick coordinates make observations easier to compare and cite. A future version can add direct event seeking, process selection, durable trace metadata, and automated evidence summaries without bloating the initial tool list.
+Root-cause analysis should move from the observed failure toward the first event that violates an invariant. Agents can inspect at the crash, form a hypothesis, set a watchpoint on a value that should remain stable, and reverse-step or reverse-continue to identify the earlier mutation. Event/tick coordinates make observations easier to compare and cite.
 
-### MVP limits
+## Replay limitations
 
 - rr is Linux-only in normal use and has CPU/kernel/performance-counter requirements. Some virtual machines work only when performance counters are passed through.
 - Recording captures the target process tree's execution. It does not capture arbitrary remote services or all machine state.
@@ -152,7 +156,7 @@ Root-cause analysis should move from the observed failure toward the first event
 - The current execution wait is bounded by configurable forward/reverse timeouts; expired waits return a structured `timeout` error. `rr_interrupt` can send an asynchronous interrupt while a movement command is running.
 - GDB/MI results are parsed into structured frames, locals, threads, stop reasons, and event/tick coordinates. Variable inspection still depends on symbols and the executable matching the trace.
 - Expected tool failures are returned as JSON objects with `ok: false` and an error code/message. `rr_environment` reports missing binaries and a best-effort performance-counter check; only a real recording can confirm the host's full rr permissions.
-- `rr_record` accepts an argv array and never runs a shell command. Build steps and shell pipelines must be represented by a wrapper executable/script or run separately before recording.
+- `rr_record` passes an argument array to the target executable. Build steps and shell pipelines must be represented by a wrapper executable/script or run separately before recording.
 
 ## Requirements
 
@@ -175,38 +179,9 @@ Install the runtime package with pip:
 
 ```bash
 python -m pip install .
-rr-context-mcp
 ```
 
-For development, install the optional test dependencies in an editable checkout:
-
-```bash
-python -m pip install -e '.[dev]'
-pytest
-```
-
-Or install the local command into an isolated pipx environment:
-
-```bash
-pipx install .
-rr-context-mcp
-```
-
-After a release is published to PyPI, users can run `pipx run rr-context-mcp` or `uvx rr-context-mcp` without installing it into a project environment.
-
-On Windows, the venv activation command is `.venv\\Scripts\\activate`; the server itself still requires Linux and rr.
-
-Run the mocked unit and MCP protocol tests:
-
-```bash
-pytest
-```
-
-The real rr smoke test is opt-in and requires Linux, rr, and working performance counters:
-
-```bash
-RR_INTEGRATION=1 pytest tests/test_rr_integration.py
-```
+For development and live tests, see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 Launch the stdio server directly:
 
@@ -216,13 +191,15 @@ rr-context-mcp
 
 You can override rr's standard recording directory (`~/.local/share/rr`) with `RR_TRACE_DIR=/path/to/traces`.
 
-Exercise the full MCP handshake and a sample crash-analysis workflow without rr/GDB:
+## Dry run
+
+To explore simulated data without rr or GDB, configure your MCP client to launch the server with the following argument.
 
 ```bash
 rr-context-mcp --dry-run
 ```
 
-The demo server does not record or replay an actual program. Its sample workflow starts at a SIGSEGV, returns full evidence, installs a cursor watchpoint, simulates a reverse continue to the earlier write, and produces a watchpoint-specific root-cause hint. Set `RR_INTEGRATION=1` when running tests to opt into a real rr record/replay smoke test; the default suite remains fully mocked.
+When started directly, the server waits for a client on standard input. Ask the connected agent to call `rr_environment` and check for `mode: dry_run`. The simulated crash workflow uses a sample SIGSEGV and a watchpoint.
 
 ## Claude Code configuration
 
@@ -271,10 +248,35 @@ Restart or reload the MCP connection after changing configuration. For other std
 
 The server includes an `rr://guide` resource with this workflow.
 
-## Development status
+<details>
+<summary>Project background and architecture</summary>
 
-This is a runnable MVP. It includes the official MCP SDK, tolerant GDB/MI parsing with partial data and original text for malformed records, fully structured inspect/move evidence, stale-stop-resistant bounded execution waits, asynchronous interrupts, multiple replay sessions, capability diagnostics, watchpoints, symptom-specific investigation hints, and a demo mode. Ten realistic MI fixture lines cover stacks, locals, threads, watchpoints, signals, breakpoints, stream output, and truncated data. Unit and protocol tests run without rr hardware. Real capture/replay remains host-dependent and is covered by an opt-in `RR_INTEGRATION=1` smoke test.
+## Existing-project review
+
+This is a new implementation, not a fork. Both reference projects establish that rr can be made accessible to agents through MCP, so the useful design question is how to make the root-cause path clear and reliable.
+
+| Project | What it does well | Design lesson for this MVP |
+|---|---|---|
+| [jnjaeschke/rr-mcp](https://github.com/jnjaeschke/rr-mcp) | Broad debugger coverage: multi-process replay sessions, reverse execution, breakpoints/watchpoints/catchpoints, session resources, and a detailed guide. Its reported 48 specialized tools make the GDB surface comprehensive. | Avoid presenting every GDB operation as an equally important starting point. Expose a compact investigation loop first; grow into multi-process and advanced breakpoint workflows after the basic loop is stable. |
+| [karellen/karellen-rr-mcp](https://github.com/karellen/karellen-rr-mcp) | An end-to-end record, replay, and inspect flow. Uses GDB/MI to support persistent reverse-debugging sessions and has practical installation and rr troubleshooting guidance. | Keep an actual persistent debugger session and prioritize recording a failure, inspecting state, and moving backward. Avoid requiring a separate agent to manually orchestrate dozens of low-level steps for common cases. |
+
+### Proposed architecture
+
+```text
+Coding agent (Claude Code / Cursor / other MCP host)
+       │ MCP stdio
+       ▼
+MCP tool layer (workflow-oriented, typed, small outputs)
+       │
+       ├── Capture adapter ── argv-only `rr record`
+       ├── Trace catalog ──── local rr trace directories
+       └── Replay adapter ─── `rr replay -s` + persistent GDB/MI2
+                                  │
+                                  └── structured evidence: stop, stack, locals, threads
+```
+
+</details>
 
 ## License
 
-MIT
+[MIT](LICENSE)
